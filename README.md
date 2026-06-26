@@ -25,15 +25,15 @@ never both (a gitignored path is never committed, so there's no history for `pub
 This is a Claude Code plugin. The repo doubles as its own single-plugin **marketplace**
 (`.claude-plugin/marketplace.json`), so you can install it directly.
 
-**From the hosted repo** (replace `<owner>` with the GitHub owner once it's pushed):
+**From the hosted repo** (on GitHub at `JakobMusik/clean-remote-claude-plugin`):
 
-    /plugin marketplace add <owner>/clean-remote
-    /plugin install clean-remote@clean-remote
+    /plugin marketplace add JakobMusik/clean-remote-claude-plugin
+    /plugin install clean-remote@jakobmusik
 
 **From a local clone** — add the directory as a marketplace, then install:
 
     /plugin marketplace add /path/to/clean-remote
-    /plugin install clean-remote@clean-remote
+    /plugin install clean-remote@jakobmusik
 
 **For development** — load the working copy without installing (use `/reload-plugins` to pick
 up edits live):
