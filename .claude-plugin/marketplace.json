@@ -1,0 +1,13 @@
+{
+  "name": "clean-remote",
+  "owner": {
+    "name": "jakobmusik"
+  },
+  "plugins": [
+    {
+      "name": "clean-remote",
+      "source": "./",
+      "description": "Keep planning and agent-helper files tracked locally with full history while publishing a clean public remote."
+    }
+  ]
+}
