@@ -62,10 +62,21 @@ fi
 git fetch "$remote" "$pub" >/dev/null 2>&1 || true
 base="refs/remotes/$remote/$pub"
 if git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; then
-  if git merge-base "$base" "$src" >/dev/null 2>&1; then
-    printf '  %s "%s" shares history with %s/%s (clean squash-publish)\n' "$OK" "$src" "$remote" "$pub"
+  # Last-published source point: publish forward-ports only the work since this commit.
+  lp="$(cr_last_published "$base")"
+  if [ -n "$lp" ] && git rev-parse --verify --quiet "$lp^{commit}" >/dev/null 2>&1; then
+    printf '  %s next publish is incremental — forward-ports work since source %s\n' \
+      "$OK" "$(git rev-parse --short "$lp")"
+  elif [ -n "$lp" ]; then
+    printf '  %s recorded source %s is gone (private history rewritten?) — next publish resyncs as a snapshot\n' \
+      "$WARN" "$lp"
   else
-    printf '  %s "%s" has NO common history with %s/%s — publish would conflict\n' "$BAD" "$src" "$remote" "$pub"
+    printf '  %s no prior publish recorded on %s/%s — next publish resyncs "%s" minus excludes as a snapshot\n' \
+      "$WARN" "$remote" "$pub" "$src"
+    if ! git merge-base "$base" "$src" >/dev/null 2>&1; then
+      printf '  %s "%s" has NO common history with %s/%s — that snapshot would replace the remote tree wholesale; check the remote\n' \
+        "$WARN" "$src" "$remote" "$pub"
+    fi
   fi
   if [ -n "$excl" ]; then
     leaked="$(git ls-tree -r --name-only "$base" -- $excl 2>/dev/null)"
@@ -75,6 +86,15 @@ if git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; then
       printf '  %s private paths ALREADY on %s/%s:\n' "$BAD" "$remote" "$pub"
       printf '%s\n' "$leaked" | sed 's/^/        /'
     fi
+  fi
+
+  # External public work (e.g. a merged contributor PR) not yet in the private branch.
+  ext="$(cr_external_commits "$base" "refs/heads/$src" 2>/dev/null | grep -c . || echo 0)"
+  if [ "$ext" -gt 0 ]; then
+    printf '  %s %s external commit(s) on %s/%s not yet in "%s" — run the sync skill to integrate\n' \
+      "$WARN" "$ext" "$remote" "$pub" "$src"
+  else
+    printf '  %s "%s" has every public commit (nothing to sync)\n' "$OK" "$src"
   fi
 else
   printf '  %s %s/%s not found locally — fetch it or set clean-remote.publishBranch\n' "$WARN" "$remote" "$pub"

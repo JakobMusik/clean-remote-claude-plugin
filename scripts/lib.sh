@@ -31,3 +31,37 @@ cr_exclude_paths() {  # $1 = ref
     | sed 's/[[:space:]]*$//' \
     | grep -v '^[[:space:]]*$' || true
 }
+
+# The commit-message trailer that records which private source commit a published
+# commit was built from. `publish` writes it; the next publish reads it back to know
+# where to diff from. (Mirrors the `(cherry picked from commit <sha>)` convention.)
+cr_trailer_key() { echo "clean-remote-source"; }
+
+# Print the source SHA recorded by the most recent publish reachable from <ref>, or
+# nothing if none carries the trailer. Walking from the tip means an external commit
+# made directly on the public branch (which has no trailer) is skipped over to the
+# last real publish underneath it — so the incremental delta is computed correctly
+# even when the public branch advanced on its own.
+cr_last_published() {  # $1 = ref (e.g. the remote tip)
+  git log "$1" --format="%(trailers:key=$(cr_trailer_key),valueonly)" 2>/dev/null \
+    | awk 'NF{gsub(/[[:space:]]/,""); if($0!=""){print; exit}}'
+}
+
+# Print the EXTERNAL commits on <base> that aren't yet in <src> — i.e. work pushed
+# directly to the public branch (e.g. a merged contributor PR) that the private branch
+# hasn't integrated. Oldest first, so the list can be cherry-picked in order.
+#
+# Two filters make this exact and idempotent:
+#   - patch-id (`git cherry`): a commit already present in <src> (e.g. one a previous
+#     sync cherry-picked) is marked '-' and skipped — so re-running never re-integrates.
+#   - trailer: our own publish commits carry `clean-remote-source`; their content came
+#     FROM <src>, so they're not external work and are skipped.
+cr_external_commits() {  # $1 = base ref, $2 = source ref
+  git cherry "$2" "$1" 2>/dev/null | while read -r sign sha; do
+    [ "$sign" = "+" ] || continue
+    t="$(git show -s --format="%(trailers:key=$(cr_trailer_key),valueonly)" "$sha" 2>/dev/null \
+         | tr -d '[:space:]')"
+    [ -n "$t" ] && continue
+    printf '%s\n' "$sha"
+  done
+}

@@ -14,8 +14,9 @@ want locally (with history), publish a clean public remote.
   files — planning, agent helpers — committed with full history. It is never pushed.
 - **`REMOTE_EXCLUDE.md`** (created here) lists those paths, and **lists itself**, so the
   policy is tracked locally but never published.
-- **Publishing** (the `publish` skill) builds one squashed commit on top of the remote
-  tip with those paths stripped — so the remote stays clean and shares real history.
+- **Publishing** (the `publish` skill) builds one clean commit on top of the remote tip,
+  carrying only the new work since the last publish with those paths stripped — so the
+  remote stays clean and its history stays linear.
 - A **git `pre-push` hook** makes the exclusion enforced, not habitual: it blocks any
   push to the public remote whose tree still contains a private path.
 - **`worktree.baseRef=head`** (project-local Claude setting) makes new worktrees branch
