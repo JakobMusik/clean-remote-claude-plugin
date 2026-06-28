@@ -48,6 +48,24 @@ Verify with `/plugin` (Installed tab) or `/plugin list`. Skills under `skills/` 
 auto-discovered — no registration needed — and appear namespaced as `clean-remote:setup`,
 `clean-remote:publish`, `clean-remote:sync`, `clean-remote:doctor`, and `clean-remote:uninstall`.
 
+### Manual installation (no plugin)
+If you'd rather drop the skills straight into one project as a fixed copy — no marketplace, no
+plugin machinery — use the bundled installer:
+
+    sh /path/to/clean-remote/install.sh /path/to/your/project
+
+It copies the five skills into `<project>/.claude/skills/` and the scripts into
+`<project>/.claude/clean-remote-scripts/`, then rewrites each skill's `${CLAUDE_PLUGIN_ROOT}`
+reference to an absolute path. That variable is **only** set by the plugin loader, so without the
+rewrite a non-plugin copy would try to run `sh "/scripts/setup.sh"` and fail — which is also why
+simply copying the `skills/` folder by hand (or fetching it with a skills installer such as
+`npx skills install`) isn't enough on its own.
+
+Installed this way the skills are **un-namespaced** project skills — `setup`, `publish`, `sync`,
+`doctor`, `uninstall` (no `clean-remote:` prefix) — and travel with that one repo. The rewritten
+paths are absolute; if you relocate the project, re-run the installer. Everything else (the
+`setup` → `publish` → `doctor` flow) works exactly as below.
+
 ## Skills
 | Skill | What it does |
 |-------|--------------|
