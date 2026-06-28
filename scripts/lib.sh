@@ -1,5 +1,13 @@
 # clean-remote shared helpers (POSIX sh). Source with: . "$(dirname "$0")/lib.sh"
-# Config lives in git config under the [clean-remote] section (per-repo, local, never pushed).
+# Config lives in git config (per-repo, local, never pushed). Two scopes:
+#   - repo-wide keys under the [clean-remote] section (remote, publishBranchTemplate)
+#   - per-branch keys under branch.<name>.* — git's own idiom, alongside
+#     branch.<name>.remote / branch.<name>.merge:
+#       branch.<name>.cleanRemotePublish    public branch this dev branch publishes to
+#       branch.<name>.cleanRemoteSyncpoint  last commit `sync` integrated for this branch
+#
+# Per-branch model: EACH local dev branch maps to its OWN public squashed branch. There is
+# no single global "source" anymore — commands act on the current branch (or an explicit one).
 
 cr_die() { printf 'clean-remote: %s\n' "$*" >&2; exit 1; }
 
@@ -9,16 +17,50 @@ cr_in_repo() {
 
 cr_remote() { git config clean-remote.remote 2>/dev/null || echo origin; }
 
-# The private working branch (carries the local-only files). Falls back to current branch.
-cr_source() { git config clean-remote.source 2>/dev/null || git rev-parse --abbrev-ref HEAD; }
+# The local dev branch a command operates on: explicit $1 if non-empty, else current HEAD.
+# Errors on a detached HEAD — you must name (or be on) the branch you want to publish.
+cr_target_branch() {  # $1 = optional explicit branch name
+  if [ -n "${1:-}" ]; then
+    printf '%s\n' "$1"
+    return
+  fi
+  b=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+  [ -n "$b" ] && [ "$b" != "HEAD" ] \
+    || cr_die "detached HEAD — check out the dev branch you want, or pass --branch <name>"
+  printf '%s\n' "$b"
+}
 
-# The public branch on the remote we publish onto (e.g. main). Falls back to the remote's default.
-cr_publish_branch() {
-  pb=$(git config clean-remote.publishBranch 2>/dev/null) && [ -n "$pb" ] && { echo "$pb"; return; }
-  r=$(cr_remote)
-  d=$(git symbolic-ref --quiet --short "refs/remotes/$r/HEAD" 2>/dev/null | sed "s#^$r/##")
-  [ -n "$d" ] && { echo "$d"; return; }
-  echo main
+# Template mapping a local branch name to its public branch name. '%s' = same name (default).
+cr_publish_template() {
+  t=$(git config clean-remote.publishBranchTemplate 2>/dev/null) \
+    && [ -n "$t" ] && { printf '%s\n' "$t"; return; }
+  printf '%s\n' '%s'
+}
+
+# The public branch for local branch $1: per-branch override wins, else the template applied.
+# The branch name is passed as a printf ARGUMENT (not the format), so '%' in a branch name is
+# safe; the template is the format and is expected to contain exactly one '%s'.
+cr_publish_branch_for() {  # $1 = local branch
+  o=$(git config "branch.$1.cleanRemotePublish" 2>/dev/null) \
+    && [ -n "$o" ] && { printf '%s\n' "$o"; return; }
+  # shellcheck disable=SC2059
+  printf "$(cr_publish_template)\n" "$1"
+}
+
+# Per-branch syncpoint (replaces the old global clean-remote.syncpoint). `sync` writes it;
+# `publish` reads it (honoured only while it's an ancestor of the branch).
+cr_syncpoint_for() {  # $1 = local branch
+  git config "branch.$1.cleanRemoteSyncpoint" 2>/dev/null || true
+}
+
+# Reverse map: given a PUBLIC branch name, print the local dev branch that publishes to it
+# (the first local head whose cr_publish_branch_for matches). Used by the pre-push guard to
+# pick the right private-path list for an outgoing ref. Empty if none maps.
+# (Git ref names cannot contain spaces, so word-splitting the head list is safe.)
+cr_devbranch_for_public() {  # $1 = public branch name
+  for b in $(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null); do
+    [ "$(cr_publish_branch_for "$b")" = "$1" ] && { printf '%s\n' "$b"; return; }
+  done
 }
 
 cr_exclude_file() { echo "REMOTE_EXCLUDE.md"; }

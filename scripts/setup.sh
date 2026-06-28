@@ -3,8 +3,14 @@
 # Idempotent: safe to re-run. Records config, creates REMOTE_EXCLUDE.md (self-listed),
 # installs the pre-push guard, and sets worktree.baseRef=head in project-local settings.
 #
-# Overridable via env: CR_REMOTE (default origin), CR_SOURCE (default current branch),
-# CR_PUBLISH (default = the remote's HEAD branch, else main).
+# Per-branch model: EACH local dev branch publishes to its OWN public squashed branch.
+# The public name comes from clean-remote.publishBranchTemplate ('%s' = same name) or a
+# per-branch override in branch.<name>.cleanRemotePublish. There is no single global source.
+#
+# Overridable via env:
+#   CR_REMOTE   (default origin) — the remote you publish to / the guard protects
+#   CR_TEMPLATE (default '%s')   — maps a local branch name to its public branch name
+#   CR_PUBLISH  (optional)       — set the CURRENT branch's public-branch override explicitly
 set -u
 . "$(dirname "$0")/lib.sh"
 cr_in_repo
@@ -12,18 +18,40 @@ root="$(git rev-parse --show-toplevel)"
 cd "$root" || cr_die "could not cd to repo root"
 
 remote="${CR_REMOTE:-origin}"
-src="${CR_SOURCE:-$(git rev-parse --abbrev-ref HEAD)}"
-[ "$src" != "HEAD" ] || cr_die "detached HEAD — check out your working branch before setup"
-
-pub="${CR_PUBLISH:-}"
-if [ -z "$pub" ]; then
-  pub="$(git symbolic-ref --quiet --short "refs/remotes/$remote/HEAD" 2>/dev/null | sed "s#^$remote/##")"
-fi
-[ -n "$pub" ] || pub=main
+template="${CR_TEMPLATE:-%s}"
 
 git config clean-remote.remote "$remote"
-git config clean-remote.source "$src"
-git config clean-remote.publishBranch "$pub"
+git config clean-remote.publishBranchTemplate "$template"
+
+# --- migrate the old single-branch config, if present -----------------------------------
+# Old scheme: clean-remote.source / clean-remote.publishBranch / clean-remote.syncpoint.
+# New scheme: branch.<source>.cleanRemotePublish / branch.<source>.cleanRemoteSyncpoint.
+# Only migrate when the new per-branch key is absent, so re-running is idempotent.
+migrated=no
+old_src="$(git config clean-remote.source 2>/dev/null || true)"
+old_pub="$(git config clean-remote.publishBranch 2>/dev/null || true)"
+if [ -n "$old_src" ] && [ -n "$old_pub" ]; then
+  if [ -z "$(git config "branch.$old_src.cleanRemotePublish" 2>/dev/null || true)" ]; then
+    git config "branch.$old_src.cleanRemotePublish" "$old_pub"
+  fi
+  old_sp="$(git config clean-remote.syncpoint 2>/dev/null || true)"
+  if [ -n "$old_sp" ] \
+     && [ -z "$(git config "branch.$old_src.cleanRemoteSyncpoint" 2>/dev/null || true)" ]; then
+    git config "branch.$old_src.cleanRemoteSyncpoint" "$old_sp"
+  fi
+  git config --unset clean-remote.source 2>/dev/null || true
+  git config --unset clean-remote.publishBranch 2>/dev/null || true
+  git config --unset clean-remote.syncpoint 2>/dev/null || true
+  migrated=yes
+fi
+
+# Current branch + the public branch it resolves to (for the summary and optional override).
+cur="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+[ "$cur" != "HEAD" ] || cur=""
+if [ -n "${CR_PUBLISH:-}" ]; then
+  [ -n "$cur" ] || cr_die "CR_PUBLISH given but HEAD is detached — check out the dev branch first"
+  git config "branch.$cur.cleanRemotePublish" "$CR_PUBLISH"
+fi
 
 # REMOTE_EXCLUDE.md — the single policy file (lists itself), created only if absent.
 created_excl=no
@@ -35,6 +63,9 @@ if [ ! -f REMOTE_EXCLUDE.md ]; then
 #
 # Add the planning / agent-helper paths you want kept off the remote. Junk that needs no
 # history belongs in .gitignore instead.
+#
+# This list is read from EACH branch's own committed copy, so a dev branch can declare its
+# own private paths — they apply only to that branch's public counterpart.
 #
 # ONE path, ONE list: do NOT also put these paths in .gitignore. A gitignored path is never
 # committed, so it has no local history for `publish` to strip — the two lists are mutually
@@ -83,8 +114,16 @@ with open(p, "w") as f:
 PY
 
 printf 'clean-remote: setup complete.\n'
-printf '  source (private) branch     : %s\n' "$src"
-printf '  public remote/branch        : %s/%s\n' "$remote" "$pub"
+printf '  public remote               : %s\n' "$remote"
+printf '  publish branch template     : %s  (each dev branch -> its own public branch)\n' "$template"
+if [ -n "$cur" ]; then
+  printf '  current branch              : %s  ->  %s/%s\n' "$cur" "$remote" "$(cr_publish_branch_for "$cur")"
+else
+  printf '  current branch              : (detached HEAD — check out a dev branch to publish)\n'
+fi
+if [ "$migrated" = yes ]; then
+  printf '  migrated old config         : clean-remote.{source,publishBranch,syncpoint} -> branch.%s.*\n' "$old_src"
+fi
 if [ "$created_excl" = yes ]; then
   printf '  REMOTE_EXCLUDE.md           : created — edit it to add your private paths\n'
 else
@@ -92,4 +131,5 @@ else
 fi
 printf '  pre-push hook               : installed (%s/pre-push)\n' "$hookdir"
 printf '  .claude/settings.local.json : worktree.baseRef=head\n'
-printf 'Next: commit REMOTE_EXCLUDE.md on "%s", then run the publish skill to push a clean commit.\n' "$src"
+printf 'Next: commit REMOTE_EXCLUDE.md on your dev branch, then run the publish skill.\n'
+printf 'A branch can target a different public name: git config branch.<branch>.cleanRemotePublish <name>\n'

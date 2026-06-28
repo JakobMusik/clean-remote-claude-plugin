@@ -1,7 +1,8 @@
 #!/bin/sh
 # clean-remote uninstall — remove the plumbing, keep your data.
-# Removes the pre-push hook, the worktree.baseRef override, and the [clean-remote]
-# git config. Leaves REMOTE_EXCLUDE.md, your branches, and any published commits alone.
+# Removes the pre-push hook, the worktree.baseRef override, the [clean-remote] git config,
+# and the per-branch clean-remote keys (branch.<name>.cleanRemotePublish / .cleanRemoteSyncpoint).
+# Leaves REMOTE_EXCLUDE.md, your branches, and any published commits alone.
 set -u
 . "$(dirname "$0")/lib.sh"
 cr_in_repo
@@ -32,10 +33,25 @@ if os.path.exists(p):
             f.write("\n")
 PY
 
+# Repo-wide config (remote, publishBranchTemplate, plus any legacy source/publishBranch/syncpoint).
 git config --remove-section clean-remote 2>/dev/null || true
+
+# Per-branch keys — unset ONLY our two subkeys so git's own branch.<name>.remote/merge survive.
+removed_branch=no
+for b in $(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null); do
+  if [ -n "$(git config "branch.$b.cleanRemotePublish" 2>/dev/null || true)" ]; then
+    git config --unset "branch.$b.cleanRemotePublish" 2>/dev/null || true
+    removed_branch=yes
+  fi
+  if [ -n "$(git config "branch.$b.cleanRemoteSyncpoint" 2>/dev/null || true)" ]; then
+    git config --unset "branch.$b.cleanRemoteSyncpoint" 2>/dev/null || true
+    removed_branch=yes
+  fi
+done
 
 printf 'clean-remote: uninstalled.\n'
 printf '  pre-push hook        : %s\n' "$([ "$removed_hook" = yes ] && echo removed || echo 'not found (nothing to remove)')"
 printf '  worktree.baseRef     : removed from .claude/settings.local.json\n'
 printf '  [clean-remote] config: cleared\n'
+printf '  per-branch keys      : %s\n' "$([ "$removed_branch" = yes ] && echo 'cleared (cleanRemotePublish / cleanRemoteSyncpoint)' || echo 'none found')"
 printf '  LEFT IN PLACE        : REMOTE_EXCLUDE.md, your branches, and any published commits.\n'

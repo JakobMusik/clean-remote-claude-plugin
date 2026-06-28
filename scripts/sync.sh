@@ -1,7 +1,12 @@
 #!/bin/sh
 # clean-remote sync — pull EXTERNAL public work (e.g. a merged contributor PR, made
-# directly on the clean public branch) back into your private source branch, so the
-# private branch stays a superset of the public one.
+# directly on the clean public branch) back into the matching private dev branch, so the
+# private branch stays a superset of its public counterpart.
+#
+# Per-branch model: syncs the current branch (or --branch <name>) against ITS OWN public
+# branch — branch.<name>.cleanRemotePublish, else the template applied. The recorded
+# syncpoint is per-branch (branch.<name>.cleanRemoteSyncpoint), so syncing one dev branch
+# never disturbs another's publish bookkeeping.
 #
 # It is the reverse of `publish` (private -> public). Like `publish`, it NEVER mutates your
 # working tree or branches in place: it cherry-picks the external commits onto an ephemeral
@@ -12,21 +17,33 @@
 #   The external commits carry no `clean-remote-source` trailer, so publish's trailer-based
 #   "last published" point would sit BEFORE them and a later edit to a synced file would
 #   3-way-merge against a stale base (a spurious conflict). To prevent that, sync records the
-#   resulting private commit in `clean-remote.syncpoint`; publish diffs from there once you
-#   apply the sync. The pointer is honoured only while it's an ancestor of the source branch,
-#   so an un-applied or rewound sync is ignored automatically.
+#   resulting private commit in branch.<src>.cleanRemoteSyncpoint; publish diffs from there
+#   once you apply the sync. The pointer is honoured only while it's an ancestor of the source
+#   branch, so an un-applied or rewound sync is ignored automatically.
 #
-# Usage: sync.sh
+# Usage: sync.sh [--branch <dev-branch>]
 set -u
 . "$(dirname "$0")/lib.sh"
 cr_in_repo
 
+# Parse [--branch <name>].
+branch=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -b|--branch) shift; branch="${1:-}" ;;
+    -b=*) branch="${1#-b=}" ;;
+    --branch=*) branch="${1#--branch=}" ;;
+    *) ;;  # ignore anything else
+  esac
+  shift
+done
+
 remote="$(cr_remote)"
-pub="$(cr_publish_branch)"
-src="$(cr_source)"
+src="$(cr_target_branch "$branch")"
+pub="$(cr_publish_branch_for "$src")"
 
 git rev-parse --verify --quiet "refs/heads/$src" >/dev/null 2>&1 \
-  || cr_die "source branch '$src' not found — run the setup skill first"
+  || cr_die "branch '$src' not found — check it out (or pass --branch) and run setup first"
 
 # Refresh the public branch we integrate from.
 git fetch "$remote" "$pub" >/dev/null 2>&1 || git fetch "$remote" >/dev/null 2>&1 || true
@@ -44,7 +61,8 @@ fi
 count="$(printf '%s\n' "$externals" | grep -c .)"
 
 tmp=""
-br="clean-remote/sync-$$"
+safe_src="$(printf '%s' "$src" | tr '/' '-')"
+br="clean-remote/sync-$safe_src-$$"
 made_branch=0
 keep_branch=0
 
@@ -97,7 +115,7 @@ fi
 newtip="$(git -C "$tmp" rev-parse HEAD)"
 # Record where the source branch will be once you apply this sync, so publish diffs from
 # AFTER the integrated work (honoured only while it's an ancestor of the source — see header).
-git config clean-remote.syncpoint "$newtip"
+git config "branch.$src.cleanRemoteSyncpoint" "$newtip"
 keep_branch=1
 
 short="$(git -C "$tmp" rev-parse --short HEAD)"

@@ -13,13 +13,16 @@ The user wants to verify the setup, check before publishing, or confirm nothing 
 already reached the public remote.
 
 ## Do it
-Read-only — it changes nothing. Run:
+Read-only — it changes nothing. It reports shared plumbing once, then the **current branch**
+against its own public branch. Add `--all` to scan every managed dev branch (one with a publish
+override, a committed `REMOTE_EXCLUDE.md`, or an existing remote counterpart):
 
 ```bash
-sh "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.sh"
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.sh"        # current branch
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.sh" --all  # every managed branch
 ```
 
-Then interpret the output for the user. The lines that matter most:
+Then interpret the output for the user. The lines that matter most (now reported per branch):
 - **pre-push guard installed** — without it, the exclusion is only a habit, not enforced.
 - **`"<branch>" has NO common history with <remote>/<branch>`** — publishing would conflict;
   the branch diverged. This is the failure mode to flag loudly.

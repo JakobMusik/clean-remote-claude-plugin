@@ -8,11 +8,15 @@ Some files you want versioned locally — planning notes, agent instructions, de
 but never on a public remote. The fragile way is to remember to scrub before each push. This
 plugin makes the clean remote a property of the setup, not a habit:
 
-- a **private working branch** carries the local-only files (committed, with history);
-- **`REMOTE_EXCLUDE.md`** declares those paths and lists itself;
-- **`publish`** builds one clean commit on top of the *remote tip* — carrying only the new
-  work since the last publish, with those paths stripped — so the public history stays linear
-  and each push fast-forwards;
+- **each local dev branch** carries its own local-only files (committed, with history) and
+  maps to its **own public squashed branch** — `feat/login` → `origin/feat/login`,
+  `spike/cache` → `origin/spike/cache`, and so on; nothing is shared between them;
+- **`REMOTE_EXCLUDE.md`** declares those paths and lists itself — read from each branch's own
+  committed copy, so a branch can keep its own paths private;
+- **`publish`** builds one clean commit for the current branch's public counterpart — carrying
+  only the new work since that branch's last publish, with those paths stripped — so each
+  public history stays linear and every push fast-forwards (the first publish *creates* the
+  public branch);
 - a git **`pre-push` hook** blocks any push to the public remote that still contains a
   private path — so a stray `git push` can't leak.
 
@@ -47,11 +51,11 @@ auto-discovered — no registration needed — and appear namespaced as `clean-r
 ## Skills
 | Skill | What it does |
 |-------|--------------|
-| `setup` | Stamp the repo: record config, create `REMOTE_EXCLUDE.md`, install the pre-push guard, set `worktree.baseRef=head`. Idempotent. |
-| `publish` | Forward-port the private branch's new work onto the remote tip, strip `REMOTE_EXCLUDE` paths, leave a clean commit ready to push. Never pushes; never touches your tree. |
-| `sync` | The reverse of publish: cherry-pick external public commits (e.g. a merged contributor PR) back into the private branch, so it stays a superset of the remote. Never moves your branch; hands back the apply command. |
-| `doctor` | Verify the guard, settings, exclude list (incl. no `.gitignore` overlap), history relationship, pending external commits, and that nothing private already leaked. |
-| `uninstall` | Remove the hook, the `baseRef` override, and config. Keeps your files, branches, and published commits. |
+| `setup` | Stamp the repo: record config (remote + publish-branch template), create `REMOTE_EXCLUDE.md`, install the pre-push guard, set `worktree.baseRef=head`. Idempotent; auto-migrates an old single-branch config. |
+| `publish` | Forward-port the current branch's new work onto its public branch tip (creating it on first publish), strip `REMOTE_EXCLUDE` paths, leave a clean commit ready to push. `--branch <name>` to target another. Never pushes; never touches your tree. |
+| `sync` | The reverse of publish: cherry-pick external public commits (e.g. a merged contributor PR) back into the matching dev branch, so it stays a superset of its public branch. Never moves your branch; hands back the apply command. |
+| `doctor` | Verify the guard, settings, and — per branch — exclude list (incl. no `.gitignore` overlap), history relationship, pending external commits, and that nothing private already leaked. `--all` scans every managed branch. |
+| `uninstall` | Remove the hook, the `baseRef` override, the repo config, and the per-branch keys. Keeps your files, branches, and published commits. |
 
 ## Quick start
 `setup`, `publish`, and `doctor` are **skills** — invoke them inside Claude Code (e.g. ask it
@@ -92,31 +96,46 @@ lands in the repo's local config file (`.git/config`). Git never tracks its own 
 settings are **per-repo, local, and never pushed** by construction — which is also why a fresh
 clone starts without them (re-run `setup` there).
 
-| key | meaning | default |
-|-----|---------|---------|
-| `clean-remote.source` | private working branch (carries the local-only files) | current branch at setup |
-| `clean-remote.remote` | the remote you publish to — and the one the pre-push guard protects | `origin` |
-| `clean-remote.publishBranch` | public branch on that remote | the remote's default branch, else `main` |
-| `clean-remote.syncpoint` | last commit produced by `sync` — lets the next publish diff from *after* integrated PR work (managed automatically; honoured only while it's an ancestor of `source`) | unset until first `sync` |
+There is **no single `source` branch** — commands act on the current branch (or `--branch
+<name>`), and each branch maps to its own public branch. Settings split into repo-wide keys and
+per-branch keys (the latter under git's own `branch.<name>.*` namespace, alongside
+`branch.<name>.remote`):
 
-Set them at setup time with env vars — `CR_SOURCE`, `CR_REMOTE`, `CR_PUBLISH` — or change any
-key later, e.g. `git config clean-remote.publishBranch develop`. Inspect the current values with
-`git config --get-regexp '^clean-remote\.'`. The skills read these (falling back to the defaults
-above), so you rarely pass anything by hand.
+| key | scope | meaning | default |
+|-----|-------|---------|---------|
+| `clean-remote.remote` | repo | the remote you publish to — and the one the pre-push guard protects | `origin` |
+| `clean-remote.publishBranchTemplate` | repo | maps a local branch name to its public branch name; `%s` is the branch name | `%s` (same name) |
+| `branch.<B>.cleanRemotePublish` | branch | explicit public-branch name for local branch `B` (overrides the template) | unset → template |
+| `branch.<B>.cleanRemoteSyncpoint` | branch | last commit `sync` integrated for `B` — lets the next publish diff from *after* integrated PR work (managed automatically; honoured only while it's an ancestor of `B`) | unset until first `sync` |
+
+So with the default template, local `feat/x` publishes to `origin/feat/x`. To give a branch a
+different public name: `git config branch.feat/x.cleanRemotePublish public/feat-x`.
+
+Set the repo-wide keys at setup time with env vars — `CR_REMOTE`, `CR_TEMPLATE` — or
+`CR_PUBLISH=<name>` to set the *current* branch's override. Change any key later with `git
+config`. Inspect everything with `git config --get-regexp '^clean-remote\.'` and `git config
+--get-regexp 'cleanRemote'`. The skills read these (falling back to the defaults above), so you
+rarely pass anything by hand.
+
+**Upgrading from the old single-branch config?** `setup` auto-migrates
+`clean-remote.{source,publishBranch,syncpoint}` into the per-branch keys above
+(`branch.<source>.cleanRemotePublish` / `cleanRemoteSyncpoint`) and removes the old globals.
 
 `REMOTE_EXCLUDE.md` (repo root) is the path list — one git pathspec per line, `#` comments
-allowed. Unlike the git-config settings above, it **is** tracked: committed on your private
-branch (with history) and listing itself, so the policy travels with the branch but never reaches
-the remote.
+allowed. Unlike the git-config settings above, it **is** tracked: committed on each dev branch
+(with history) and listing itself, so the policy travels with the branch but never reaches the
+remote. It's read from **each branch's own committed copy**, so different dev branches can
+declare different private paths — the guard and `publish` apply the right list per branch.
 
 ## Notes & limits
 - **Incremental, conflict-free re-publishes.** Each publish forward-ports only the new work
-  since the last one — tracked by a `clean-remote-source` trailer on the public commit — onto
-  the current remote tip. Re-editing an already-published file just works, and commits made
-  directly on the public branch (e.g. a merged PR) survive. A genuine overlap (the public
+  since the last one — tracked by a `clean-remote-source` trailer on that branch's public commit
+  — onto the current public tip. Re-editing an already-published file just works, and commits
+  made directly on the public branch (e.g. a merged PR) survive. A genuine overlap (the public
   branch changed the same lines as your new work) is surfaced for you to reconcile by hand,
-  not forced. The first publish — and recovery after a private-history rewrite — instead
-  resyncs your whole `source` minus excludes onto the remote tip; `doctor` reports the state.
+  not forced. The first publish *creates* the public branch as a clean orphan snapshot of the
+  dev branch minus excludes; recovery after a private-history rewrite resyncs the same way.
+  `doctor` reports the state per branch.
 - **One clean commit per publish.** Each publish puts a single scrubbed commit on top of the
   remote tip; your commit-by-commit private history stays local. Great for a clean public log —
   not a mirror of your local commits.
@@ -128,9 +147,9 @@ the remote.
   `.git/hooks/` and `worktree.baseRef=head` lives in `.claude/settings.local.json` (which Claude
   Code gitignores by default); neither is committed. Until you re-run `setup`, the guard is absent
   and new worktrees branch from the remote instead of your local line.
-- **Single-writer on the private line.** The private branch is yours; the public remote is a
+- **Single-writer on each private line.** Your dev branches are yours; each public branch is a
   publish target that others can contribute to via PRs (see below). Heavy multi-writer
-  collaboration on the *private* branch itself is out of scope.
+  collaboration on a *private* branch itself is out of scope.
 
 ## Working with contributors
 The public branch is a normal branch — people can fork it, open PRs, and you can merge them on the
@@ -145,6 +164,7 @@ host (GitHub, etc.). clean-remote handles both directions:
 **Why sync back instead of just letting publish preserve it?** Your private branch is the source
 of truth. If you *don't* integrate a PR, your branch silently lacks it — and the next time you
 edit a line that PR also touched, publish hits a genuine "public changed the same lines" conflict.
-Syncing keeps private ⊇ public, so that never happens. `sync` records a `clean-remote.syncpoint`
-so the next publish diffs from *after* the integrated work; without it, publish's "last published"
-marker would sit before the PR and conflict against a stale base.
+Syncing keeps private ⊇ public, so that never happens. `sync` records a per-branch
+`branch.<name>.cleanRemoteSyncpoint` so the next publish diffs from *after* the integrated work;
+without it, publish's "last published" marker would sit before the PR and conflict against a
+stale base.

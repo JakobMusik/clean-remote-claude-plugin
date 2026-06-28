@@ -10,15 +10,19 @@ Stamp the current repository for the **clean-remote** workflow — track everyth
 want locally (with history), publish a clean public remote.
 
 ## The model (read once)
-- **One private working branch** (your current branch by default) carries the local-only
-  files — planning, agent helpers — committed with full history. It is never pushed.
+- **Each local dev branch** carries its own local-only files — planning, agent helpers —
+  committed with full history, and maps to its **own public squashed branch**. With the
+  default template that's the same name (`feat/x` → `origin/feat/x`); override per branch
+  with `branch.<name>.cleanRemotePublish`. The dev branches are never pushed directly.
 - **`REMOTE_EXCLUDE.md`** (created here) lists those paths, and **lists itself**, so the
-  policy is tracked locally but never published.
-- **Publishing** (the `publish` skill) builds one clean commit on top of the remote tip,
-  carrying only the new work since the last publish with those paths stripped — so the
-  remote stays clean and its history stays linear.
+  policy is tracked locally but never published. It's read from each branch's own committed
+  copy, so different branches can keep different paths private.
+- **Publishing** (the `publish` skill) builds one clean commit on the current branch's public
+  counterpart — carrying only the new work since that branch's last publish with those paths
+  stripped — so each public branch stays clean and linear. The first publish *creates* the
+  public branch.
 - A **git `pre-push` hook** makes the exclusion enforced, not habitual: it blocks any
-  push to the public remote whose tree still contains a private path.
+  push to the public remote whose tree still contains a private path (checked per branch).
 - **`worktree.baseRef=head`** (project-local Claude setting) makes new worktrees branch
   from your real local line, not the stale remote.
 
@@ -51,14 +55,16 @@ then run:
 sh "${CLAUDE_PLUGIN_ROOT}/scripts/setup.sh"
 ```
 
-Override with env if needed: `CR_SOURCE=<private-branch>`, `CR_PUBLISH=<remote-branch>`,
-`CR_REMOTE=<remote>`.
+Override with env if needed: `CR_REMOTE=<remote>`, `CR_TEMPLATE=<template>` (how a local
+branch name maps to its public name; `%s` = same name, e.g. `public/%s`), and
+`CR_PUBLISH=<name>` to set the **current** branch's public-branch override explicitly. If the
+repo still has the old single-branch config, setup **auto-migrates** it to the per-branch keys.
 
 After it runs: tell the user to **edit `REMOTE_EXCLUDE.md`** to list the paths they want
-kept local (it ships with sensible defaults), **commit it on the private branch**, then use
+kept local (it ships with sensible defaults), **commit it on the dev branch**, then use
 the `publish` skill. Confirm the result with the `doctor` skill if they want a check.
 
-> Precondition for a clean publish: the private branch must **share history** with the
-> remote's public branch (it normally does — it descends from it). `doctor` verifies this.
-> If the repo's working branch has already diverged from the remote with no common
-> ancestor, say so — setup won't rewrite history; that's a manual reconcile.
+> The first publish of a branch *creates* its public branch (a clean snapshot), so the public
+> branch need not exist yet. If a public branch *does* already exist, a clean publish requires
+> it to **share history** with the dev branch (it normally does). `doctor` verifies this and
+> flags a no-common-ancestor divergence — setup won't rewrite history; that's a manual reconcile.

@@ -6,15 +6,15 @@ version: 0.1.0
 
 # clean-remote: sync
 
-Integrate work that landed **directly on the public branch** (most often a merged contributor
-PR, based on the clean published branch) back into your **private source branch** — the reverse
-of `publish`. Keeps the private branch a superset of the public one, so future publishes stay
-clean.
+Integrate work that landed **directly on a public branch** (most often a merged contributor
+PR, based on the clean published branch) back into the matching **dev branch** — the reverse
+of `publish`. Keeps each dev branch a superset of its public counterpart, so future publishes
+stay clean. Acts on the **current branch** by default; pass `--branch <name>` to target another.
 
 ## When to use
-A PR (or any commit) was merged onto the public remote branch without going through your private
+A PR (or any commit) was merged onto a public remote branch without going through your dev
 branch, and you want that work in your source of truth. Symptoms: `doctor` reports "external
-commit(s) … not yet in <source>", or the user says "pull the PR back" / "sync from public".
+commit(s) … not yet in <branch>", or the user says "pull the PR back" / "sync from public".
 
 ## What it does / guarantees
 - **Selects only external, un-integrated work** — commits on the public branch that aren't your
@@ -22,13 +22,16 @@ commit(s) … not yet in <source>", or the user says "pull the PR back" / "sync 
   (matched by patch-id). Re-running never double-integrates.
 - **Never mutates your working tree or branch in place** — it cherry-picks (`-x`, preserving
   provenance) onto an ephemeral `clean-remote/sync-*` branch and prints the apply command.
-- **Keeps publish correct** — records `clean-remote.syncpoint` so the next publish diffs from
-  *after* the integrated work instead of conflicting against a stale base. (The pointer is
-  honoured only once you apply the sync, so building it and not applying is harmless.)
+- **Keeps publish correct** — records the per-branch `branch.<name>.cleanRemoteSyncpoint` so the
+  next publish of that branch diffs from *after* the integrated work instead of conflicting
+  against a stale base. (Honoured only once you apply the sync, so building it and not applying
+  is harmless. Syncing one branch never touches another's bookkeeping.)
 
 ## Do it
 ```bash
 sh "${CLAUDE_PLUGIN_ROOT}/scripts/sync.sh"
+# or target a specific branch:
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/sync.sh" --branch <dev-branch>
 ```
 
 The script prints three commands — **review**, **apply**, **tidy**. Relay them and recommend the
