@@ -134,9 +134,11 @@ clean-remote 把它的设置存放在 **git config** 中 —— 与 `user.name` 
 尚不存在，首次 publish 会 *创建* 它。`doctor` 会逐分支显示最终的映射关系。
 
 在 setup 时用环境变量设置仓库级的键 —— `CR_REMOTE`、`CR_TEMPLATE` —— 或用 `CR_PUBLISH=<name>`
-设置 *当前* 分支的覆盖值。之后可用 `git config` 修改任意键。用
-`git config --get-regexp '^clean-remote\.'` 和 `git config --get-regexp 'cleanRemote'` 查看全部。
-这些技能会读取这些设置（并回退到上面的默认值），所以你很少需要手动传入任何东西。
+设置 *当前* 分支的覆盖值。之后可用 `git config` 修改任意键 —— 而且重新运行 `setup` 会 **保留**
+已经设置好的值（环境变量用于覆盖已有值；一次不带参数的重跑绝不会把 `remote`/`template` 或任何
+逐分支覆盖重置为默认值）。用 `git config --get-regexp '^clean-remote\.'` 和
+`git config --get-regexp 'cleanRemote'` 查看全部。这些技能会读取这些设置（并回退到上面的默认值），
+所以你很少需要手动传入任何东西。
 
 **从旧的单分支配置升级？** `setup` 会自动把
 `clean-remote.{source,publishBranch,syncpoint}` 迁移到上面的逐分支键

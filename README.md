@@ -145,7 +145,9 @@ publish *creates* it. `doctor` shows the resulting mapping per branch.
 
 Set the repo-wide keys at setup time with env vars — `CR_REMOTE`, `CR_TEMPLATE` — or
 `CR_PUBLISH=<name>` to set the *current* branch's override. Change any key later with `git
-config`. Inspect everything with `git config --get-regexp '^clean-remote\.'` and `git config
+config` — and re-running `setup` **preserves** whatever is already set (the env vars override an
+existing value; a bare re-run never resets `remote`/`template` or any per-branch override back to
+defaults). Inspect everything with `git config --get-regexp '^clean-remote\.'` and `git config
 --get-regexp 'cleanRemote'`. The skills read these (falling back to the defaults above), so you
 rarely pass anything by hand.
 

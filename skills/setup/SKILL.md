@@ -59,9 +59,12 @@ Override with env if needed: `CR_REMOTE=<remote>`, `CR_TEMPLATE=<template>` (how
 branch name maps to its public name; `%s` = same name, e.g. `public/%s`), and
 `CR_PUBLISH=<name>` to set the **current** branch's public-branch override explicitly. If the
 repo still has the old single-branch config, setup **auto-migrates** it to the per-branch keys.
-Re-running is safe: config is overwritten, an existing `REMOTE_EXCLUDE.md` is **kept** (not
-clobbered), the hook is refreshed, and `settings.local.json` is merged — so `setup` is the
-right tool both for first-time stamping and for repairing a repo after a fresh clone.
+Re-running is safe and **non-destructive**: existing config is **preserved** (a bare re-run
+keeps a customised `clean-remote.remote`/`publishBranchTemplate` and every per-branch override
+— pass `CR_REMOTE`/`CR_TEMPLATE`/`CR_PUBLISH` only when you mean to *change* a value), an
+existing `REMOTE_EXCLUDE.md` is **kept** (not clobbered), the hook is refreshed, and
+`settings.local.json` is merged — so `setup` is the right tool both for first-time stamping and
+for repairing a repo after a fresh clone.
 
 **Surface the publish-branch mapping.** `setup.sh` prints the public branch the current branch
 maps to (default: the **same name**). After it runs, state that mapping back to the user — and

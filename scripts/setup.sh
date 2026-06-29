@@ -17,8 +17,11 @@ cr_in_repo
 root="$(git rev-parse --show-toplevel)"
 cd "$root" || cr_die "could not cd to repo root"
 
-remote="${CR_REMOTE:-origin}"
-template="${CR_TEMPLATE:-%s}"
+# Precedence for the repo-wide keys: explicit env override > existing config > default.
+# Consulting the existing value means a bare re-run PRESERVES a customised remote/template
+# instead of resetting it — pass CR_REMOTE / CR_TEMPLATE only when you mean to change it.
+remote="${CR_REMOTE:-$(git config clean-remote.remote 2>/dev/null || echo origin)}"
+template="${CR_TEMPLATE:-$(git config clean-remote.publishBranchTemplate 2>/dev/null || echo '%s')}"
 
 git config clean-remote.remote "$remote"
 git config clean-remote.publishBranchTemplate "$template"
