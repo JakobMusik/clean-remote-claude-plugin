@@ -1,7 +1,7 @@
 #!/bin/sh
 # clean-remote — manual (no-plugin) installer.
 #
-# Installs the five skills as plain *project skills* into a target repo, instead
+# Installs the clean-remote skills as plain *project skills* into a target repo, instead
 # of through the Claude Code plugin marketplace. It copies the skills and their
 # scripts, then rewrites the `${CLAUDE_PLUGIN_ROOT}` reference in each SKILL.md —
 # that variable only resolves under the plugin loader, so a bare copy (or a copy
@@ -18,7 +18,7 @@
 
 set -eu
 
-SKILLS='setup publish sync doctor uninstall'
+SKILLS='setup target publish scrub-refs sync doctor uninstall'
 
 # --- locate this repo, so the installer works from any working directory -----
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -46,7 +46,7 @@ dst_scripts="$target/.claude/clean-remote-scripts"
 mkdir -p "$dst_skills" "$dst_scripts"
 
 # --- copy the scripts to one shared location in the target -------------------
-# *.sh covers the five entrypoints plus lib.sh; pre-push is copied by setup.sh.
+# *.sh covers every skill entrypoint plus lib.sh; pre-push is copied by setup.sh.
 cp "$src_scripts"/*.sh "$src_scripts/pre-push" "$dst_scripts/"
 
 # --- copy each skill and rewrite the plugin-root reference -------------------
@@ -68,7 +68,7 @@ echo "Installed clean-remote (manual mode) into: $target"
 echo "  skills : $dst_skills/{$(echo "$SKILLS" | tr ' ' ',')}/SKILL.md"
 echo "  scripts: $dst_scripts/"
 echo
-echo "These load as un-namespaced project skills: setup, publish, sync, doctor, uninstall."
+echo "These load as un-namespaced project skills: setup, target, publish, scrub-refs, sync, doctor, uninstall."
 echo "Next: open Claude Code in the target project and run the 'setup' skill."
 echo
 echo "Note: the rewritten paths are absolute. If you move the target project,"
