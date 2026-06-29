@@ -59,6 +59,23 @@ Override with env if needed: `CR_REMOTE=<remote>`, `CR_TEMPLATE=<template>` (how
 branch name maps to its public name; `%s` = same name, e.g. `public/%s`), and
 `CR_PUBLISH=<name>` to set the **current** branch's public-branch override explicitly. If the
 repo still has the old single-branch config, setup **auto-migrates** it to the per-branch keys.
+Re-running is safe: config is overwritten, an existing `REMOTE_EXCLUDE.md` is **kept** (not
+clobbered), the hook is refreshed, and `settings.local.json` is merged — so `setup` is the
+right tool both for first-time stamping and for repairing a repo after a fresh clone.
+
+**Surface the publish-branch mapping.** `setup.sh` prints the public branch the current branch
+maps to (default: the **same name**). After it runs, state that mapping back to the user — and
+if they have *not* already named a target (no `CR_PUBLISH`, no existing override) and the
+session is interactive, ask whether this branch should publish under a **different** public
+name. If so, set it and re-state the result:
+
+```bash
+git config branch.<branch>.cleanRemotePublish <public-name>
+```
+
+Keep same-name as the zero-friction default: don't ask on non-interactive/headless runs, and
+don't re-ask on a re-run where a mapping already exists. To change or inspect the mapping later
+— for any branch — use the **`target`** skill.
 
 After it runs: tell the user to **edit `REMOTE_EXCLUDE.md`** to list the paths they want
 kept local (it ships with sensible defaults), **commit it on the dev branch**, then use

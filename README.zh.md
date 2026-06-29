@@ -63,6 +63,7 @@
 | 技能 | 作用 |
 |-------|--------------|
 | `setup` | 给仓库打标记：记录配置（远端 + 发布分支模板）、创建 `REMOTE_EXCLUDE.md`、安装 pre-push 防护、设置 `worktree.baseRef=head`。幂等；并会自动迁移旧的单分支配置。 |
+| `target` | 显示或更改某个本地开发分支发布到哪个公开分支 —— 列出完整的"分支 → 公开分支"映射、设置逐分支覆盖，或恢复为模板。仅配置；从不 push。 |
 | `publish` | 把当前分支的新增工作前向移植到它的公开分支 tip 之上（首次发布时会创建它），剥离 `REMOTE_EXCLUDE` 中的路径，留下一个可供 push 的干净提交。`--branch <name>` 可指定另一个分支。从不 push；也从不改动你的工作树。 |
 | `sync` | publish 的反向操作：把外部的公开提交（例如一个已合并的贡献者 PR）cherry-pick 回对应的开发分支，使其始终是其公开分支的超集。从不移动你的分支；只把 apply 命令交还给你。 |
 | `doctor` | 检查防护钩子、设置，并逐分支检查排除列表（包括是否与 `.gitignore` 重叠）、历史关系、待处理的外部提交，以及是否已有私有内容泄露。`--all` 会扫描每一个受管理的分支。 |
@@ -117,8 +118,20 @@ clean-remote 把它的设置存放在 **git config** 中 —— 与 `user.name` 
 | `branch.<B>.cleanRemotePublish` | 分支 | 为本地分支 `B` 显式指定公开分支名（覆盖模板） | 未设置 → 用模板 |
 | `branch.<B>.cleanRemoteSyncpoint` | 分支 | `sync` 为 `B` 集成的最后一个提交 —— 让下一次发布从已集成的 PR 工作 *之后* 开始 diff（自动管理；仅当它仍是 `B` 的祖先时才生效） | 首次 `sync` 前未设置 |
 
-因此在默认模板下，本地 `feat/x` 会发布到 `origin/feat/x`。要给某个分支一个不同的公开名：
-`git config branch.feat/x.cleanRemotePublish public/feat-x`。
+因此在默认模板下，本地 `feat/x` 会发布到 `origin/feat/x`。要更改某个分支发布到哪里，最省事的
+办法是用 **`target`** 技能（它会做校验并对下面的注意事项给出提示）；底层其实就是普通的 git config，
+你也可以自己运行：
+
+    # 查看完整映射（哪个分支 → 哪个公开分支，覆盖还是模板）
+    git config --get-regexp 'cleanRemotePublish'          # 仅看逐分支覆盖
+    # 把 feat/x 指向另一个公开分支
+    git config branch.feat/x.cleanRemotePublish public/feat-x
+    # 把 feat/x 恢复为同名模板
+    git config --unset branch.feat/x.cleanRemotePublish
+
+更改会在 **下一次 publish** 时生效；不会推送任何东西。一个注意事项：把一个 *已经发布过* 的分支
+重新指向新目标会在新目标上重新建立基线 —— 旧的公开分支会原样保留（既不更新也不删除），而如果新目标
+尚不存在，首次 publish 会 *创建* 它。`doctor` 会逐分支显示最终的映射关系。
 
 在 setup 时用环境变量设置仓库级的键 —— `CR_REMOTE`、`CR_TEMPLATE` —— 或用 `CR_PUBLISH=<name>`
 设置 *当前* 分支的覆盖值。之后可用 `git config` 修改任意键。用

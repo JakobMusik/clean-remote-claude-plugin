@@ -70,6 +70,7 @@ paths are absolute; if you relocate the project, re-run the installer. Everythin
 | Skill | What it does |
 |-------|--------------|
 | `setup` | Stamp the repo: record config (remote + publish-branch template), create `REMOTE_EXCLUDE.md`, install the pre-push guard, set `worktree.baseRef=head`. Idempotent; auto-migrates an old single-branch config. |
+| `target` | Show or change which public branch a local dev branch publishes to — list the whole branch→public map, set a per-branch override, or revert to the template. Config-only; never pushes. |
 | `publish` | Forward-port the current branch's new work onto its public branch tip (creating it on first publish), strip `REMOTE_EXCLUDE` paths, leave a clean commit ready to push. `--branch <name>` to target another. Never pushes; never touches your tree. |
 | `sync` | The reverse of publish: cherry-pick external public commits (e.g. a merged contributor PR) back into the matching dev branch, so it stays a superset of its public branch. Never moves your branch; hands back the apply command. |
 | `doctor` | Verify the guard, settings, and — per branch — exclude list (incl. no `.gitignore` overlap), history relationship, pending external commits, and that nothing private already leaked. `--all` scans every managed branch. |
@@ -126,8 +127,21 @@ per-branch keys (the latter under git's own `branch.<name>.*` namespace, alongsi
 | `branch.<B>.cleanRemotePublish` | branch | explicit public-branch name for local branch `B` (overrides the template) | unset → template |
 | `branch.<B>.cleanRemoteSyncpoint` | branch | last commit `sync` integrated for `B` — lets the next publish diff from *after* integrated PR work (managed automatically; honoured only while it's an ancestor of `B`) | unset until first `sync` |
 
-So with the default template, local `feat/x` publishes to `origin/feat/x`. To give a branch a
-different public name: `git config branch.feat/x.cleanRemotePublish public/feat-x`.
+So with the default template, local `feat/x` publishes to `origin/feat/x`. To change where a
+branch publishes, the easiest path is the **`target`** skill (it validates and warns about the
+caveat below); under the hood it's plain git config you can also run yourself:
+
+    # show the whole map (which branch -> which public branch, override vs template)
+    git config --get-regexp 'cleanRemotePublish'          # just the overrides
+    # point feat/x at a different public branch
+    git config branch.feat/x.cleanRemotePublish public/feat-x
+    # revert feat/x to the same-name template
+    git config --unset branch.feat/x.cleanRemotePublish
+
+A change takes effect on the **next publish**; nothing is pushed. One caveat: repointing a
+branch that has *already published* re-baselines on the new target — the old public branch is
+left as-is (not updated, not deleted), and if the new target doesn't exist yet the first
+publish *creates* it. `doctor` shows the resulting mapping per branch.
 
 Set the repo-wide keys at setup time with env vars — `CR_REMOTE`, `CR_TEMPLATE` — or
 `CR_PUBLISH=<name>` to set the *current* branch's override. Change any key later with `git
