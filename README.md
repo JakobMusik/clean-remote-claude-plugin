@@ -46,7 +46,8 @@ up edits live):
 
 Verify with `/plugin` (Installed tab) or `/plugin list`. Skills under `skills/` are
 auto-discovered — no registration needed — and appear namespaced as `clean-remote:setup`,
-`clean-remote:publish`, `clean-remote:sync`, `clean-remote:doctor`, and `clean-remote:uninstall`.
+`clean-remote:target`, `clean-remote:publish`, `clean-remote:scrub-refs`, `clean-remote:sync`,
+`clean-remote:doctor`, and `clean-remote:uninstall`.
 
 ### Manual installation (no plugin)
 If you'd rather drop the skills straight into one project as a fixed copy — no marketplace, no
@@ -54,15 +55,16 @@ plugin machinery — use the bundled installer:
 
     sh /path/to/clean-remote/install.sh /path/to/your/project
 
-It copies the five skills into `<project>/.claude/skills/` and the scripts into
+It copies the skills into `<project>/.claude/skills/` and the scripts into
 `<project>/.claude/clean-remote-scripts/`, then rewrites each skill's `${CLAUDE_PLUGIN_ROOT}`
 reference to an absolute path. That variable is **only** set by the plugin loader, so without the
 rewrite a non-plugin copy would try to run `sh "/scripts/setup.sh"` and fail — which is also why
 simply copying the `skills/` folder by hand (or fetching it with a skills installer such as
 `npx skills install`) isn't enough on its own.
 
-Installed this way the skills are **un-namespaced** project skills — `setup`, `publish`, `sync`,
-`doctor`, `uninstall` (no `clean-remote:` prefix) — and travel with that one repo. The rewritten
+Installed this way the skills are **un-namespaced** project skills — `setup`, `target`, `publish`,
+`scrub-refs`, `sync`, `doctor`, `uninstall` (no `clean-remote:` prefix) — and travel with that one
+repo. The rewritten
 paths are absolute; if you relocate the project, re-run the installer. Everything else (the
 `setup` → `publish` → `doctor` flow) works exactly as below.
 
@@ -72,6 +74,7 @@ paths are absolute; if you relocate the project, re-run the installer. Everythin
 | `setup` | Stamp the repo: record config (remote + publish-branch template), create `REMOTE_EXCLUDE.md`, install the pre-push guard, set `worktree.baseRef=head`. Idempotent; auto-migrates an old single-branch config. |
 | `target` | Show or change which public branch a local dev branch publishes to — list the whole branch→public map, set a per-branch override, or revert to the template. Config-only; never pushes. |
 | `publish` | Forward-port the current branch's new work onto its public branch tip (creating it on first publish), strip `REMOTE_EXCLUDE` paths, leave a clean commit ready to push. `--branch <name>` to target another. Never pushes; never touches your tree. |
+| `scrub-refs` | Find references (links, imports, mentions) in the to-be-published files that point at `REMOTE_EXCLUDE` paths — dead on the public remote, since `publish` strips the targets — so you can rewrite or strip them. Read-only detector; `--ref` scans the publish artifact or a remote branch. |
 | `sync` | The reverse of publish: cherry-pick external public commits (e.g. a merged contributor PR) back into the matching dev branch, so it stays a superset of its public branch. Never moves your branch; hands back the apply command. |
 | `doctor` | Verify the guard, settings, and — per branch — exclude list (incl. no `.gitignore` overlap), history relationship, pending external commits, and that nothing private already leaked. `--all` scans every managed branch. |
 | `uninstall` | Remove the hook, the `baseRef` override, the repo config, and the per-branch keys. Keeps your files, branches, and published commits. |
@@ -97,7 +100,9 @@ private branch. That's where they live, with full history, and they never get pu
 **4. Publish when ready.** Run the **`publish`** skill with a one-line summary. It forward-ports
 your branch's new work onto the remote tip, strips the `REMOTE_EXCLUDE` paths, and prints three commands —
 **review**, **push**, **tidy**. Review the diff, then run the printed `push` yourself; `publish`
-never pushes for you.
+never pushes for you. `publish` removes the private *files*, but a published file may still *link to*
+or *mention* one — run the **`scrub-refs`** skill to find those now-dead references and rewrite or
+strip them before pushing.
 
 **5. Pull contributions back (when a PR lands on the remote).** If someone merges a PR onto the
 public branch, run the **`sync`** skill. It cherry-picks the external commit(s) onto a

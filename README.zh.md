@@ -41,7 +41,8 @@
 
 通过 `/plugin`（Installed 选项卡）或 `/plugin list` 进行验证。`skills/` 下的技能会被
 自动发现 —— 无需注册 —— 并以命名空间形式出现，分别为 `clean-remote:setup`、
-`clean-remote:publish`、`clean-remote:sync`、`clean-remote:doctor` 和 `clean-remote:uninstall`。
+`clean-remote:target`、`clean-remote:publish`、`clean-remote:scrub-refs`、`clean-remote:sync`、
+`clean-remote:doctor` 和 `clean-remote:uninstall`。
 
 ### 手动安装（无插件）
 如果你更希望把这些技能以固定副本的形式直接放进某一个项目 —— 不用 marketplace、不用插件机制 ——
@@ -49,13 +50,13 @@
 
     sh /path/to/clean-remote/install.sh /path/to/your/project
 
-它会把五个技能复制到 `<project>/.claude/skills/`，把脚本复制到 `<project>/.claude/clean-remote-scripts/`，
+它会把这些技能复制到 `<project>/.claude/skills/`，把脚本复制到 `<project>/.claude/clean-remote-scripts/`，
 然后把每个技能里的 `${CLAUDE_PLUGIN_ROOT}` 引用改写为绝对路径。该变量 **只有** 插件加载器才会设置，
 因此若不改写，一份非插件的副本会试图运行 `sh "/scripts/setup.sh"` 而失败 —— 这也正是为什么仅靠手动
 复制 `skills/` 目录（或用诸如 `npx skills install` 之类的技能安装器去获取它）本身并不够。
 
-以这种方式安装后，这些技能是 **没有命名空间前缀的** 项目级技能 —— `setup`、`publish`、`sync`、
-`doctor`、`uninstall`（没有 `clean-remote:` 前缀）—— 并且只随那一个仓库存在。改写后的路径是绝对的；
+以这种方式安装后，这些技能是 **没有命名空间前缀的** 项目级技能 —— `setup`、`target`、`publish`、
+`scrub-refs`、`sync`、`doctor`、`uninstall`（没有 `clean-remote:` 前缀）—— 并且只随那一个仓库存在。改写后的路径是绝对的；
 如果你迁移了项目位置，重新运行该安装脚本即可。其余一切（`setup` → `publish` → `doctor` 流程）
 都与下文完全一致。
 
@@ -65,6 +66,7 @@
 | `setup` | 给仓库打标记：记录配置（远端 + 发布分支模板）、创建 `REMOTE_EXCLUDE.md`、安装 pre-push 防护、设置 `worktree.baseRef=head`。幂等；并会自动迁移旧的单分支配置。 |
 | `target` | 显示或更改某个本地开发分支发布到哪个公开分支 —— 列出完整的"分支 → 公开分支"映射、设置逐分支覆盖，或恢复为模板。仅配置；从不 push。 |
 | `publish` | 把当前分支的新增工作前向移植到它的公开分支 tip 之上（首次发布时会创建它），剥离 `REMOTE_EXCLUDE` 中的路径，留下一个可供 push 的干净提交。`--branch <name>` 可指定另一个分支。从不 push；也从不改动你的工作树。 |
+| `scrub-refs` | 在 *将要发布* 的文件中查找指向 `REMOTE_EXCLUDE` 路径的引用（链接、import、提及）—— 由于 `publish` 已剥离这些目标，它们在公开远端上是失效的 —— 以便你重写或删除它们。只读探测器；`--ref` 可扫描发布产物或某个远端分支。 |
 | `sync` | publish 的反向操作：把外部的公开提交（例如一个已合并的贡献者 PR）cherry-pick 回对应的开发分支，使其始终是其公开分支的超集。从不移动你的分支；只把 apply 命令交还给你。 |
 | `doctor` | 检查防护钩子、设置，并逐分支检查排除列表（包括是否与 `.gitignore` 重叠）、历史关系、待处理的外部提交，以及是否已有私有内容泄露。`--all` 会扫描每一个受管理的分支。 |
 | `uninstall` | 移除钩子、`baseRef` 覆盖设置、仓库配置以及逐分支的键。保留你的文件、分支以及已发布的提交。 |
@@ -90,7 +92,8 @@
 **4. 准备好后发布。** 用一行摘要运行 **`publish`** 技能。它会把你分支上的新增工作前向移植到
 远端 tip 之上，剥离 `REMOTE_EXCLUDE` 中的路径，并打印三条命令 ——
 **review（审阅）**、**push（推送）**、**tidy（清理）**。先审阅 diff，然后自己运行打印出的 `push`；
-`publish` 从不替你 push。
+`publish` 从不替你 push。`publish` 移除的是私有 *文件*，但已发布的文件里可能仍 *链接到* 或 *提及*
+它们 —— 运行 **`scrub-refs`** 技能找出这些已失效的引用，并在 push 前重写或删除它们。
 
 **5. 把贡献回拉（当一个 PR 落到远端时）。** 如果有人把一个 PR 合并到了公开分支上，运行
 **`sync`** 技能。它会把这些外部提交 cherry-pick 到一个 `clean-remote/sync-*` 分支上，并打印
