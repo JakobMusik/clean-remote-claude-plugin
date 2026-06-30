@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up a git repository so planning and agent-helper files (e.g. .planning/, AGENTS/CLAUDE notes, design docs) stay tracked locally with full history but are kept OFF the public remote. Use this when the user wants a "clean remote", to "keep files local but not push them", to "scrub before publishing", to establish the clean-remote / local-overlay workflow, or asks to configure private-files-local-public-remote-clean. Stamps the repo: records config, creates REMOTE_EXCLUDE.md, installs a pre-push guard, and sets worktree.baseRef=head.
+description: 'Set up a git repository so planning and agent-helper files (e.g. .planning/, AGENTS/CLAUDE notes, design docs) stay tracked locally with full history but are kept OFF the public remote. Use this when the user wants a "clean remote", to "keep files local but not push them", to "scrub before publishing", to establish the clean-remote / local-overlay workflow, or asks to configure private-files-local-public-remote-clean. Stamps the repo: records config, creates REMOTE_EXCLUDE.md, installs a pre-push guard, and sets worktree.baseRef=head.'
 version: 0.1.0
 ---
 
