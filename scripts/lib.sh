@@ -74,6 +74,49 @@ cr_exclude_paths() {  # $1 = ref
     | grep -v '^[[:space:]]*$' || true
 }
 
+# List references, in <scan-ref>'s tree, to the REMOTE_EXCLUDE paths declared on <dev-ref>.
+# `publish` strips those paths, so each such reference is a DEAD link/import/mention on the
+# public remote. Optional trailing include-pathspecs restrict the search set (default: the
+# whole tree) — pass only the files a publish would change to re-examine just the new work.
+# The private paths themselves are always excluded from the search set: we want references
+# FROM the published files, not matches inside the private files. Prints one
+# "path:line:content" per hit with the <scan-ref> prefix stripped; empty output = no hits.
+# READ-ONLY. Shared by scrub-refs (full report) and publish (post-build warn-gate); its
+# positional-param juggling is function-local, so it never disturbs the caller's "$@".
+cr_scan_refs() {  # $1 = dev-ref (exclude list), $2 = scan-ref (tree), $3.. = include pathspecs
+  _csr_dev="$1"; _csr_scan="$2"; shift 2
+  _csr_excl="$(cr_exclude_paths "$_csr_dev")"
+  [ -n "$_csr_excl" ] || return 0
+  # Tokens from each private path: for ".planning/" search ".planning" (matches the bare dir
+  # and any subpath) plus "./.planning" (explicit relative form). Fixed-string, deduped.
+  _csr_toks="$(printf '%s\n' "$_csr_excl" | while IFS= read -r e; do
+    e="${e#./}"; e="${e%/}"
+    [ -n "$e" ] && printf '%s\n./%s\n' "$e" "$e"
+  done | sort -u | grep -v '^$' || true)"
+  [ -n "$_csr_toks" ] || return 0
+
+  # Default the search set to the whole tree, then stash the includes (newline-delimited).
+  [ "$#" -gt 0 ] || set -- .
+  _csr_inc="$(printf '%s\n' "$@")"
+
+  # Build: git grep -n -I -F  -e tok...  <scan>  --  <include...>  :(exclude)<priv>...
+  set -- -n -I -F
+  _csr_oldifs="$IFS"; IFS='
+'
+  for _csr_t in $_csr_toks; do [ -n "$_csr_t" ] && set -- "$@" -e "$_csr_t"; done
+  set -- "$@" "$_csr_scan" --
+  for _csr_i in $_csr_inc; do [ -n "$_csr_i" ] && set -- "$@" "$_csr_i"; done
+  for _csr_p in $_csr_excl; do [ -n "$_csr_p" ] && set -- "$@" ":(exclude)$_csr_p"; done
+  IFS="$_csr_oldifs"
+
+  _csr_hits="$(git grep "$@" 2>/dev/null || true)"
+  [ -n "$_csr_hits" ] || return 0
+  # Strip git-grep's leading "<scan>:" tree prefix so each line reads "<path>:<line>:<content>".
+  printf '%s\n' "$_csr_hits" | while IFS= read -r _csr_line; do
+    [ -n "$_csr_line" ] && printf '%s\n' "${_csr_line#"$_csr_scan":}"
+  done
+}
+
 # The commit-message trailer that records which private source commit a published
 # commit was built from. `publish` writes it; the next publish reads it back to know
 # where to diff from. (Mirrors the `(cherry picked from commit <sha>)` convention.)

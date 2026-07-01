@@ -205,5 +205,19 @@ else
   printf 'clean-remote: built clean commit %s on branch "%s" (%s -> NEW %s/%s).\n' "$newsha" "$br" "$src" "$remote" "$pub"
   printf '  review : git show %s\n' "$br"
 fi
+
+# Reference warn-gate (read-only, advisory — never edits, never blocks). We stripped the private
+# paths from this commit's tree, but references TO them left inside the files we DID publish are
+# now dead links on the public remote. We only DETECT here and point at the fix: the scrub-refs
+# skill resolves each (rewrite/strip/leave) and amends into THIS commit, keeping it one commit.
+refhits="$(cr_scan_refs "refs/heads/$src" "$br" 2>/dev/null || true)"
+if [ -n "$refhits" ]; then
+  refn="$(printf '%s\n' "$refhits" | grep -c . || true)"
+  printf '  refs   : %s reference(s) to stripped private paths are now DEAD in this commit.\n' "$refn"
+  printf '           Resolve before pushing with the scrub-refs skill — it rewrites/strips each\n'
+  printf '           and amends into THIS commit (still one commit). Review the hits (read-only):\n'
+  printf '             sh "%s/scrub-refs.sh" --branch %s --ref %s\n' "$(dirname "$0")" "$src" "$br"
+fi
+
 printf '  push   : git push %s %s:%s\n' "$remote" "$br" "$pub"
 printf '  tidy   : git branch -D %s\n' "$br"

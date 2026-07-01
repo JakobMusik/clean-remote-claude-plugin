@@ -40,6 +40,17 @@ The script prints three commands — **review**, **push**, **tidy**. Relay them 
 and recommend they review the diff (`git diff <remote>/<branch>..<the printed branch>`)
 before pushing. Do **not** run the push yourself unless the user explicitly asks.
 
+**Dead-reference warning → offer to chain `scrub-refs`.** After building the commit, publish runs
+a read-only check for references — links, imports, mentions — that the *published* files still
+make to the private paths it just stripped (those go dead on the public remote). If any exist it
+prints a fourth **`refs`** line with a count. The script itself only *detects* — it never edits or
+blocks. When that line appears, **offer to run the `scrub-refs` skill** on the built branch
+(`--ref clean-remote/publish-<dev>-NNN`): that skill decides each hit (rewrite / strip / leave),
+applies the edits, and **amends** them into this same commit — so the public branch still gets
+exactly one commit and your source stays untouched. Don't push until the refs are resolved that
+way or the user declines. No `refs` line means nothing published points at a private path — go
+ahead and relay the push command.
+
 If it reports "nothing to publish", the remote is already in sync — say so. If it reports a
 conflict, the public branch changed the same lines as your new work; surface it and let the
 user reconcile rather than forcing it.

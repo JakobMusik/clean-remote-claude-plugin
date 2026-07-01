@@ -32,10 +32,25 @@ now, what would be dead?":
 sh "${CLAUDE_PLUGIN_ROOT}/scripts/scrub-refs.sh"                 # preview the current dev branch
 sh "${CLAUDE_PLUGIN_ROOT}/scripts/scrub-refs.sh" --branch <dev>  # a specific dev branch
 sh "${CLAUDE_PLUGIN_ROOT}/scripts/scrub-refs.sh" --ref <ref>     # search another tree (see below)
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/scrub-refs.sh" --since <ref>   # only files changed since <ref>
 ```
 
 It prints each hit as `path:line: <content>` plus a count. If it reports `[ ok ]`, nothing in the
 to-be-published files mentions a private path — say so and stop.
+
+`publish` runs this same detector on the commit it builds and, when dead references remain, offers
+to chain straight into this skill — so you often arrive here *from* publish. When invoked that way,
+scan the **built publish branch** (`--ref clean-remote/publish-<dev>-NNN`) and apply the fixes by
+**amending that commit** (see "Where to apply the fixes" below), so the public branch stays one
+commit and your source is untouched. Running it by hand is for previewing before you publish, or
+auditing a tree publish didn't build.
+
+**Doing less on repeat runs — `--since`.** A whole-tree scan re-examines every file each time. A
+new dead reference can only appear in a file that *changed*, so `--since <ref>` restricts the scan
+to the files changed between `<ref>` and the scanned tree — the delta a publish would carry. Pass
+the last-published source commit (the `clean-remote-source:` trailer on the public tip) to
+re-check only new work. It's an optimisation, not a correctness change: a periodic full scan
+(no `--since`) still catches references in files that went dead for other reasons.
 
 ## Fix each reference: rewrite or strip
 For every hit, read the file and decide — this needs judgement, which is why a script can't do it:
