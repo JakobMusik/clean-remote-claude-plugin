@@ -15,18 +15,22 @@
 # the post-publish flow: its REMOTE_EXCLUDE paths are already stripped, so the exclude list MUST
 # come from the dev branch (--branch), which is why the two refs are separate.
 #
-# Usage: scrub-refs.sh [--branch <dev-branch>] [--ref <ref-to-scan>]
+# Usage: scrub-refs.sh [--branch <dev-branch>] [--ref <ref-to-scan>] [--since <ref>]
 #   --branch <dev>   dev branch whose REMOTE_EXCLUDE.md defines the private paths (default: HEAD)
 #   --ref <ref>      tree to search (default: the dev branch's tip). A branch, tag, or commit.
+#   --since <ref>    scope the scan to only the files changed between <ref> and the scanned tree
+#                    — the delta a publish would carry. Pass the last-published source commit to
+#                    re-examine just the new work, so repeat previews do less each time.
 set -u
 . "$(dirname "$0")/lib.sh"
 cr_in_repo
 # Search from the repo root so pathspecs and reported paths are repo-relative regardless of cwd.
 root="$(git rev-parse --show-toplevel)" && cd "$root" || cr_die "could not cd to repo root"
 
-# --- parse [--branch <dev>] [--ref <ref>] (a bare positional is taken as --ref) ----------
+# --- parse [--branch <dev>] [--ref <ref>] [--since <ref>] (a bare positional is --ref) ----
 dev=""
 scan=""
+since=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -b|--branch) shift; dev="${1:-}" ;;
@@ -35,7 +39,10 @@ while [ $# -gt 0 ]; do
     -r|--ref) shift; scan="${1:-}" ;;
     -r=*) scan="${1#-r=}" ;;
     --ref=*) scan="${1#--ref=}" ;;
-    -h|--help) printf 'usage: scrub-refs.sh [--branch <dev-branch>] [--ref <ref-to-scan>]\n'; exit 0 ;;
+    -s|--since) shift; since="${1:-}" ;;
+    -s=*) since="${1#-s=}" ;;
+    --since=*) since="${1#--since=}" ;;
+    -h|--help) printf 'usage: scrub-refs.sh [--branch <dev-branch>] [--ref <ref-to-scan>] [--since <ref>]\n'; exit 0 ;;
     --) shift; [ $# -gt 0 ] && scan="$1" ;;
     *) scan="$1" ;;
   esac
@@ -61,37 +68,32 @@ if [ -z "$excl" ]; then
   exit 0
 fi
 
-# Reference tokens to search for, derived from each private path. For an entry like
-# ".planning/" the token ".planning" matches both the bare dir and any subpath (".planning/x");
-# the "./" form catches explicit relative references. Fixed-string (-F), deduped.
-toks="$(printf '%s\n' "$excl" | while IFS= read -r e; do
-  e="${e#./}"; e="${e%/}"
-  [ -n "$e" ] && printf '%s\n./%s\n' "$e" "$e"
-done | sort -u | grep -v '^$' || true)"
-[ -n "$toks" ] || { printf 'clean-remote: scrub-refs — no usable private-path tokens.\n'; exit 0; }
-
-# Build the git-grep argv: -n -I -F  -e tok...  <scan>  --  .  :(exclude)<priv>...
-# The exclude pathspecs keep the private files themselves out of the search set (we only care
-# about references FROM the files that get published); they are harmless no-ops on a tree that
-# already had those paths stripped (a publish branch / remote public branch).
-set -- -n -I -F
-oldifs="$IFS"; IFS='
+# --since scopes the search set to only the files that changed between <since> and the scanned
+# tree — the delta a publish would carry — so repeat previews re-examine just the new work.
+# Without it we scan the whole tree. The changed files become include pathspecs for cr_scan_refs.
+scan_desc="whole tree"
+set --
+if [ -n "$since" ]; then
+  git rev-parse --verify --quiet "$since^{tree}" >/dev/null 2>&1 \
+    || cr_die "cannot resolve --since '$since' to a tree (fetch it first, or check the name)"
+  changed="$(git diff --name-only "$since" "$scan" 2>/dev/null || true)"
+  if [ -z "$changed" ]; then
+    printf 'clean-remote: scrub-refs — no files changed between %s and %s; nothing new to scan.\n' "$since" "$scan"
+    exit 0
+  fi
+  oldifs="$IFS"; IFS='
 '
-for t in $toks; do [ -n "$t" ] && set -- "$@" -e "$t"; done
-set -- "$@" "$scan" -- .
-for p in $excl; do [ -n "$p" ] && set -- "$@" ":(exclude)$p"; done
-IFS="$oldifs"
+  for f in $changed; do [ -n "$f" ] && set -- "$@" "$f"; done
+  IFS="$oldifs"
+  scan_desc="$(printf '%s\n' "$changed" | grep -c . || true) file(s) changed since $since"
+fi
 
-hits="$(git grep "$@" 2>/dev/null || true)"
-
-# Strip git-grep's leading "<scan>:" tree prefix so each line reads "<path>:<line>:<content>".
-clean="$(printf '%s\n' "$hits" | while IFS= read -r line; do
-  [ -n "$line" ] && printf '%s\n' "${line#"$scan":}"
-done)"
+# Locate the references (read-only). "$@" is the changed-file include set, or empty (whole tree).
+clean="$(cr_scan_refs "refs/heads/$dev" "$scan" "$@")"
 
 privlist="$(printf '%s' "$excl" | tr '\n' ' ')"
 printf 'clean-remote: scrub-refs\n'
-printf '  scanning : %s\n' "$scan"
+printf '  scanning : %s  (%s)\n' "$scan" "$scan_desc"
 printf '  excludes : %s  (REMOTE_EXCLUDE.md on "%s")\n' "$privlist" "$dev"
 
 if [ -z "$clean" ]; then
